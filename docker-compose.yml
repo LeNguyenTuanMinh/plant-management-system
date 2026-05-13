@@ -1,0 +1,93 @@
+version: '3.8'
+
+# ============================================================
+# Plant & Bee Management System - Docker Compose
+# ============================================================
+
+services:
+
+  # ============================================================
+  # MySQL Database
+  # ============================================================
+  db:
+    image: mysql:8.0
+    container_name: plant_bee_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: plant_bee_db
+      MYSQL_USER: plant_bee_user
+      MYSQL_PASSWORD: plant_bee_pass
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql-init:/docker-entrypoint-initdb.d  # SQL scripts khởi tạo
+    networks:
+      - plant_bee_network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+
+  # ============================================================
+  # NestJS Backend
+  # ============================================================
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: builder  # Dùng stage builder để có nest watch
+    container_name: plant_bee_backend
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      DATABASE_URL: mysql://root:rootpassword@db:3306/plant_bee_db
+      JWT_SECRET: ${JWT_SECRET:-plant_bee_super_secret_2025}
+      PORT: 3001
+      FRONTEND_URL: http://localhost:3000
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - plant_bee_network
+    volumes:
+      - ./backend/src:/app/src  # Hot reload trong development
+    command: npm run start:dev
+
+  # ============================================================
+  # Next.js Frontend
+  # ============================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: builder
+    container_name: plant_bee_frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://backend:3001/api
+    depends_on:
+      - backend
+    networks:
+      - plant_bee_network
+    command: npm run dev
+
+# ============================================================
+# Networks & Volumes
+# ============================================================
+
+networks:
+  plant_bee_network:
+    driver: bridge
+
+volumes:
+  mysql_data:
+    driver: local
